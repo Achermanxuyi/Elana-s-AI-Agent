@@ -1,5 +1,6 @@
 import os
-from typing import Literal, TypedDict
+from pathlib import Path
+from typing import TypedDict
 
 from dotenv import load_dotenv
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -7,7 +8,8 @@ from langgraph.graph import END, START, StateGraph
 from openai import OpenAI
 
 
-load_dotenv()
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(PROJECT_ROOT / ".env")
 
 client = OpenAI(
     base_url=os.environ["LMSTUDIO_BASE_URL"],
@@ -36,11 +38,9 @@ def ask_model(system_prompt: str, user_prompt: str) -> str:
 
 def dispatch(state: TaskState) -> dict:
     specialist = ask_model(
-        system_prompt=(
-            "Choose the best specialist for the task. "
-            "Reply with exactly one word: coding, job_search, or research."
-        ),
-        user_prompt=state["task"],
+        "Choose the best specialist. Reply with exactly one word: "
+        "coding, job_search, or research.",
+        state["task"],
     ).strip().lower()
 
     if specialist not in {"coding", "job_search", "research"}:
@@ -49,13 +49,13 @@ def dispatch(state: TaskState) -> dict:
     return {"specialist": specialist}
 
 
-def choose_branch(state: TaskState) -> Literal["coding", "job_search", "research"]:
-    return state["specialist"]  # type: ignore[return-value]
+def choose_branch(state: TaskState) -> str:
+    return state["specialist"]
 
 
 def coding_agent(state: TaskState) -> dict:
     answer = ask_model(
-        "You are a coding specialist. Explain a practical next step. "
+        "You are a coding specialist. Give a practical answer. "
         "Do not claim to have edited or run files.",
         state["task"],
     )
@@ -100,23 +100,16 @@ builder.add_edge("job_search", END)
 builder.add_edge("research", END)
 
 
-if __name__ == "__main__":
-    task = input("Task: ").strip()
-    if not task:
-        raise SystemExit("Enter a task and try again.")
-
-    task_id = input("Task ID (press Enter for a new task): ").strip()
-    if not task_id:
-        from uuid import uuid4
-
-        task_id = str(uuid4())
-
+def run_task(task: str, task_id: str) -> dict:
     config = {"configurable": {"thread_id": task_id}}
+    database_path = PROJECT_ROOT / "agent_checkpoints.sqlite"
 
-    with SqliteSaver.from_conn_string("agent_checkpoints.sqlite") as checkpointer:
+    with SqliteSaver.from_conn_string(str(database_path)) as checkpointer:
         graph = builder.compile(checkpointer=checkpointer)
         result = graph.invoke({"task": task}, config)
 
-    print(f"\nTask ID: {task_id}")
-    print(f"Assigned specialist: {result['specialist']}")
-    print(f"\n{result['answer']}")
+    return {
+        "task_id": task_id,
+        "specialist": result["specialist"],
+        "answer": result["answer"],
+    }
