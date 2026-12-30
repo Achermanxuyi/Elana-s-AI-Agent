@@ -4,6 +4,37 @@ A local-first AI agent built with Python, LangGraph, LM Studio, FastAPI, and n8n
 
 The current version runs a task through the workflow and saves graph checkpoints in a local SQLite database. It does not yet include browser automation, mid-run pause/resume controls, or separate models per specialist.
 
+## Required software and environment configuration
+
+### Required software
+
+- Windows 10 or 11
+- Python 3.12
+- Anaconda or Miniconda
+- Git
+- LM Studio
+- Docker Desktop
+- n8n self-hosted in Docker
+
+### Environment variables
+
+Create a local .env file from .env.example. Set these values before starting the Python API:
+
+~~~dotenv
+LMSTUDIO_BASE_URL=http://127.0.0.1:1234/v1
+LMSTUDIO_MODEL=qwen/qwen4-35b-a3b
+LMSTUDIO_API_KEY=lm-studio-local-placeholder
+AGENT_API_KEY=replace-with-a-random-secret
+~~~
+
+Use a model ID returned by LM Studio at /v1/models. If LM Studio authentication is enabled, replace the placeholder with its API token. Generate AGENT_API_KEY with:
+
+~~~powershell
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+~~~
+
+Keep .env private and do not commit it. No paid AI API is required. Job browsing, when added, will need internet access.
+
 ## Architecture
 
 ~~~mermaid
@@ -28,18 +59,6 @@ flowchart LR
 - **SQLite** stores LangGraph checkpoints in the repository folder. The database file is ignored by Git.
 
 The current specialist branches use the same model configured in LM Studio. Model selection can be specialized later after evaluating each branch.
-
-## Requirements
-
-- Windows 10 or 11
-- Python 3.12
-- Anaconda or Miniconda
-- Git
-- LM Studio
-- Docker Desktop
-- n8n self-hosted in Docker
-
-No paid AI API is required. The agent uses the local LM Studio server. Job browsing will require internet access when that feature is added.
 
 ## 1. Install and configure LM Studio
 
@@ -169,7 +188,41 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks" -Headers $head
 
 The response contains task_id, specialist, and answer.
 
-## 6. Connect n8n to the local API
+## 6. Deploy and run n8n with Docker
+
+Create the named volume once. If it already exists, Docker will keep using it:
+
+~~~powershell
+docker volume create n8n_data
+~~~
+
+To run n8n in the foreground with the same command used for the initial deployment:
+
+~~~powershell
+docker run -it --rm --name n8n -p 5678:5678 -v n8n_data:/home/node/.n8n docker.n8n.io/n8nio/n8n
+~~~
+
+Open http://localhost:5678 in your browser. Leave the PowerShell window open while using n8n. Stop this foreground container with Ctrl+C. Because the command includes --rm, Docker removes the container when it stops. The n8n data remains in the n8n_data volume. Run the same docker run command again next time.
+
+### Optional background mode
+
+If you prefer to start and stop n8n with Docker commands, first stop any foreground n8n container with Ctrl+C. Then start a detached container without --rm:
+
+~~~powershell
+docker run -d --name n8n -p 5678:5678 -v n8n_data:/home/node/.n8n docker.n8n.io/n8nio/n8n
+~~~
+
+Use these commands to stop, start, and view logs:
+
+~~~powershell
+docker stop n8n
+docker start n8n
+docker logs -f n8n
+~~~
+
+Do not run the detached command while another container named n8n is still active. The named volume keeps the n8n configuration and workflows when the container is stopped or recreated.
+
+## 7. Connect n8n to the local API
 
 The n8n process runs in a Docker container. In a container, localhost refers to that container, not Windows. Docker Desktop provides host.docker.internal for services running on the Windows host.
 
@@ -200,7 +253,7 @@ Run the workflow. The HTTP Request node should return a JSON object with a task 
 
 Do not use localhost:8000 as the URL inside n8n. Use host.docker.internal:8000.
 
-## 7. Make the n8n output easier to read
+## 8. Make the n8n output easier to read
 
 To add a Markdown-formatted field to the execution result, add a Code node after the HTTP Request node. Set the Code node to Run Once for All Items and use:
 
